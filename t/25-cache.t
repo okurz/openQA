@@ -181,7 +181,7 @@ like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(4 re
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error 500, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*qcow2" because of too many download errors/, 'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-200_server_error@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 
@@ -204,7 +204,7 @@ like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(4 remain
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*qcow2" because of too many download errors/, 'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-589@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 
@@ -216,7 +216,7 @@ like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(4 remain
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(3 remaining\)/, '3 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(2 remaining\)/, '2 tries remaining';
 like $cache_log, qr/Download error, waiting 0.01 seconds for next try \(1 remaining\)/, '1 tries remaining';
-like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" because of too many download errors/,
+like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" because the download failed/,
   'Bailing out after too many retries';
 like $cache_log, qr/Purging ".*200_close\@64bit.qcow2" failed because the asset did not exist/, 'Asset was missing';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-200_close@64bit.qcow2'), 'Asset does not exist in cache';
@@ -227,8 +227,7 @@ like $cache_log, qr/Downloading "sle-12-SP3-x86_64-0368-503\@64bit.qcow2" from/,
 like $cache_log, qr/Download of ".*0368-503\@64bit.qcow2" failed: 503 Service Unavailable/,
   'Asset download fails with 503 - Server not available';
 like $cache_log, qr/Download error 503, waiting 0.01 seconds for next try \(4 remaining\)/, '4 tries remaining';
-like $cache_log, qr/Purging ".*-503\@64bit.qcow2" because of too many download errors/,
-  'Bailing out after too many retries';
+like $cache_log, qr/Purging ".*-503\@64bit.qcow2" because the download failed/, 'Bailing out after too many retries';
 ok !-e $cachedir->child($host, 'sle-12-SP3-x86_64-0368-503@64bit.qcow2'), 'Asset does not exist in cache';
 $cache_log = '';
 

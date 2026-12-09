@@ -4,12 +4,13 @@
 package OpenQA::Downloader;
 use Mojo::Base -base, -signatures;
 
+use List::Util 'uniq';
 use Mojo::Loader 'load_class';
 use Mojo::File 'path';
 use Mojo::URL;
 use OpenQA::Constants 'DOWNLOAD_PERMISSION';
 use OpenQA::UserAgent;
-use OpenQA::Utils 'human_readable_size';
+use OpenQA::Utils qw(human_readable_size check_df);
 use Time::HiRes 'sleep';
 use Feature::Compat::Try;
 use HTTP::Status qw(:constants);
@@ -34,16 +35,17 @@ sub download ($self, $url, $target, $options = {}) {
         ($code, $err) = $self->_get($url, $target, $options);
         return undef unless defined $err;
 
-        if ((--$remaining_attempts) && (!defined $code || ($code =~ /^5[0-9]{2}$/))) {
+        --$remaining_attempts;
+        # a full disk is not going to recover by retrying
+        my $retriable = !defined $code || ($code =~ /^5[0-9]{2}$/ && $code != HTTP_INSUFFICIENT_STORAGE);
+        if ($remaining_attempts && $retriable) {
             my $time = $self->sleep_time;
             my $short_error_message = $code ? "Download error $code" : 'Download error';
             $log->info("$short_error_message, waiting $time seconds for next try ($remaining_attempts remaining)");
             sleep $time;
             next;
         }
-        elsif (!$remaining_attempts) {
-            $options->{on_failed}->() if $options->{on_failed};
-        }
+        $options->{on_failed}->() if $options->{on_failed};
         last;
     }
     return $err;
@@ -72,6 +74,28 @@ sub _extract_asset ($self, $to_extract, $target) {
     return undef;
 }
 
+sub _check_free_space ($self, $url, $target, $if_none_match) {
+    # the response body is spooled to the temporary directory before it is moved to the target; an
+    # extracted asset needs more space than the Content-Length of the compressed download
+    my $ua = $self->ua;
+    my $tx = $ua->build_tx(HEAD => $url);
+    # an unchanged asset transfers no body, so its size does not have to fit
+    $tx->req->headers->header('If-None-Match' => $if_none_match) if $if_none_match;
+    my $res = $ua->start($tx)->res;
+    return undef unless $res->is_success;    # the actual download reports problems with the URL
+    return undef unless my $length = $res->headers->content_length;
+    for my $dir (uniq grep { length } $ENV{MOJO_TMPDIR}, $target->dirname->to_string) {
+        my $available;
+        try { $available = (check_df($dir))[0] }
+        catch ($e) { chomp $e; $self->log->info(qq{Skipping space check for "$dir": $e}) }
+        next unless defined $available;
+        next if $available >= $length;
+        return sprintf 'Not enough space in "%s" for %s: %s available',
+          $dir, human_readable_size($length), human_readable_size($available);
+    }
+    return undef;
+}
+
 sub _get ($self, $url, $target, $options) {
     my $ua = $self->ua;
     my $log = $self->log;
@@ -79,11 +103,15 @@ sub _get ($self, $url, $target, $options) {
     $target = path($target);
     my $file = $target->basename;
     $log->info(qq{Downloading "$file" from "$url"});
+    my $if_none_match = $options->{etag} && -e $target ? $options->{etag} : undef;
+    if (my $err = $self->_check_free_space($url, $target, $if_none_match)) {
+        $log->info($err);
+        return (HTTP_INSUFFICIENT_STORAGE, $err);
+    }
 
     # Assets might be deleted by a sysadmin
     my $tx = $ua->build_tx(GET => $url);
-    my $etag = $options->{etag};
-    $tx->req->headers->header('If-None-Match' => $etag) if $etag && -e $target;
+    $tx->req->headers->header('If-None-Match' => $if_none_match) if $if_none_match;
     $tx = $ua->start($tx);
     my $res = $tx->res;
     $self->res($res);

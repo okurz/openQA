@@ -86,9 +86,12 @@ sub stop_server () { $server_instance->stop() }
 
 subtest 'Not found' => sub {
     my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-404\@64bit.qcow2};
-    like $downloader->download($from, $to), qr/Download of "$to" failed: 404 Not Found/, 'Failed';
+    my $failed = 0;
+    like $downloader->download($from, $to, {on_failed => sub { $failed = 1 }}),
+      qr/Download of "$to" failed: 404 Not Found/, 'Failed';
 
     ok !-e $to, 'File not downloaded';
+    ok $failed, 'failure callback invoked without retries';
 
     like $cache_log, qr/Downloading "test.qcow" from "$from"/, 'Download attempt';
     like $cache_log, qr/Download of "$to" failed: 404 Not Found/, 'Real error is logged';
@@ -105,6 +108,70 @@ subtest 'Success' => sub {
     unlink $to;
 
     like $cache_log, qr/Downloading "test.qcow" from "$from"/, 'Download attempt';
+    unlike $cache_log, qr/waiting .* seconds for next try/, 'No retries';
+    $cache_log = '';
+};
+
+subtest 'Enough space for the download' => sub {
+    my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub { (1024, 1024) });
+    is $downloader->download($from, $to), undef, 'Success with the space check right at the boundary';
+
+    is -s $to, 1024, 'File size is 1024 bytes';
+    unlink $to;
+    $cache_log = '';
+};
+
+subtest 'No space check for an unchanged asset' => sub {
+    my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    is $downloader->download($from, $to), undef, 'Success';
+
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub { (0, 1024) });
+    my $unchanged = 0;
+    is $downloader->download($from, $to, {etag => 'andi $a3, $t1, 41399', on_unchanged => sub { $unchanged = 1 }}),
+      undef, 'Unchanged asset succeeds although its size does not fit';
+
+    ok $unchanged, 'unchanged callback invoked';
+    unlike $cache_log, qr/Not enough space/, 'space check skipped';
+    unlink $to;
+    $cache_log = '';
+};
+
+subtest 'Space check skipped when storage usage cannot be determined' => sub {
+    my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub { die "Unable to determine storage usage of '$_[0]'\n" });
+    is $downloader->download($from, $to), undef, 'Download proceeds when the storage usage is unknown';
+
+    is -s $to, 1024, 'File size is 1024 bytes';
+    like $cache_log, qr/Skipping space check for .*: Unable to determine storage usage/, 'reason logged';
+    unlink $to;
+    $cache_log = '';
+};
+
+subtest 'Not enough space in the spool directory' => sub {
+    my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub ($dir) { $dir eq $mojo_tmpdir->to_string ? (512, 1024) : (1024, 1024) });
+    like $downloader->download($from, $to), qr{Not enough space in "$mojo_tmpdir"}, 'Spool directory is checked';
+
+    ok !-e $to, 'File not downloaded';
+    $cache_log = '';
+};
+
+subtest 'Not enough space for the download' => sub {
+    my $from = qq{$host/tests/922756/asset/hdd/sle-12-SP3-x86_64-0368-200\@64bit.qcow2};
+    my $mock = Test::MockModule->new('OpenQA::Downloader');
+    $mock->redefine(check_df => sub { (512, 1024) });
+    my $failed = 0;
+    like $downloader->download($from, $to, {on_failed => sub { $failed = 1 }}),
+      qr/Not enough space in .* for .*: .* available/, 'Failed';
+
+    ok !-e $to, 'File not downloaded';
+    ok $failed, 'failure callback invoked';
+    like $cache_log, qr/Not enough space in/, 'reason logged';
     unlike $cache_log, qr/waiting .* seconds for next try/, 'No retries';
     $cache_log = '';
 };

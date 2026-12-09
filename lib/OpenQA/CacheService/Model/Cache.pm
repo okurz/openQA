@@ -143,7 +143,7 @@ sub get_asset ($self, $host, $job, $type, $asset) {
             $log->info(qq{Download of "$asset" successful ($speed), new cache size is $cache_size});
         },
         on_failed => sub () {
-            $log->info(qq{Purging "$asset" because of too many download errors});
+            $log->info(qq{Purging "$asset" because the download failed});
             $self->purge_asset($asset);
         },
         etag => $self->asset($asset)->{etag}};
