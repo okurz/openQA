@@ -150,7 +150,7 @@ subtest 'Wait for idle' => sub {
 
     my ($stdout, $stderr, @result) = capture sub {
         $cli->run('reservation', @auth_op, '--worker-host=idle-host', '--comment=idle', '--duration=1h', '--wait-idle',
-            '--timeout=5s', '--poll-interval=0');
+            '--timeout=5s', '--poll-interval=1');
     };
     is_deeply \@result, [0], 'Reserving an idle host with --wait-idle succeeds with exit code 0';
     like $stdout, qr/reserved successfully/, 'The command reports the reservation of the idle host';
@@ -184,11 +184,12 @@ subtest 'Wait for idle' => sub {
     my $wait_started = Time::HiRes::time();
     ($stdout, $stderr, @result) = capture sub {
         $cli->run('reservation', @auth_op, '--worker-host=later-host', '--comment=later', '--duration=1h',
-            '--wait-idle', '--timeout=5s', '--poll-interval=0');
+            '--wait-idle', '--timeout=5s', '--poll-interval=2');
     };
     my $wait_duration = Time::HiRes::time() - $wait_started;
     $mock->unmock_all;
-    cmp_ok $wait_duration, '<', 1, 'The wait uses the poll interval from --poll-interval, not the default of 10s';
+    cmp_ok $wait_duration, '>=', 2, 'The wait sleeps for the interval from --poll-interval between polls';
+    cmp_ok $wait_duration, '<', 5, 'The wait uses the poll interval from --poll-interval, not the default of 10s';
     is_deeply \@result, [0], 'A host that becomes idle on a later poll succeeds with exit code 0';
     is $polls, 2, 'The wait polls until the host is idle';
     like $stdout, qr/later-host is idle/, 'The command reports the host once it is idle';
@@ -221,6 +222,18 @@ subtest 'Wait for idle' => sub {
 
     throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--release') }
     qr/Usage: openqa-cli reservation/, 'Waiting for idle combined with --release is a usage error';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--class=poo167749') }
+    qr/Usage: openqa-cli reservation/,
+      'Waiting for idle combined with --class is a usage error because a class reservation keeps admitting jobs';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--poll-interval=0') }
+    qr/Invalid poll interval '0', expected a whole number of seconds of at least 1/,
+      'A zero poll interval is rejected instead of polling without a pause';
+
+    throws_ok { $reservation->run('--worker-host=idle-host', '--wait-idle', '--poll-interval=-1') }
+    qr/Invalid poll interval '-1', expected a whole number of seconds of at least 1/,
+      'A negative poll interval is rejected instead of polling without a pause';
 
     throws_ok { $reservation->run('--worker-host=idle-host', '--timeout=1h') }
     qr/Usage: openqa-cli reservation/, 'A timeout without --wait-idle is a usage error';

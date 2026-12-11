@@ -27,9 +27,8 @@ sub _worker_list ($self, $url) {
     return $json->{workers};
 }
 
-sub _wait_idle ($self, $host, $seconds, $interval = undef) {
+sub _wait_idle ($self, $host, $seconds, $interval) {
     my $url = $self->url_for('workers');
-    $interval //= 10;
     my $deadline = time + $seconds;
     for (;;) {
         my $workers = $self->_worker_list($url);
@@ -50,10 +49,11 @@ sub command ($self, @args) {
     my $workerid = shift @args;
     my $host = $options{'worker-host'};
     die $self->usage unless defined $workerid xor defined $host;
-    die $self->usage if $options{'wait-idle'} && ($options{release} || !defined $host);
+    die $self->usage if $options{'wait-idle'} && !defined $host;
+    die $self->usage if $options{'wait-idle'} && ($options{release} || defined $options{class});
     die $self->usage
       if (defined $options{timeout} || defined $options{'poll-interval'}) && !$options{'wait-idle'};
-    my $idle_timeout;
+    my ($idle_timeout, $poll_interval);
     if ($options{'wait-idle'}) {
         my $timeout = $options{timeout} // '30m';
         $idle_timeout = parse_duration($timeout);
@@ -61,6 +61,9 @@ sub command ($self, @args) {
         my $duration = parse_duration($options{duration} // '');
         die "The timeout of ${idle_timeout}s is not shorter than the reservation duration of ${duration}s\n"
           if $duration && $idle_timeout >= $duration;
+        $poll_interval = $options{'poll-interval'} // 10;
+        die "Invalid poll interval '$poll_interval', expected a whole number of seconds of at least 1\n"
+          if $poll_interval < 1;
     }
     my $url
       = $host ? $self->url_for("worker_hosts/$host/reservation") : $self->url_for("workers/$workerid/reservation");
@@ -79,7 +82,7 @@ sub command ($self, @args) {
     }
     return 1 if $self->retry_tx($client, $tx);
     if ($options{'wait-idle'}) {
-        my $wait = $self->_wait_idle($host, $idle_timeout, $options{'poll-interval'});
+        my $wait = $self->_wait_idle($host, $idle_timeout, $poll_interval);
         return 1 unless defined $wait;
         if ($wait) {
             print STDERR "The reservation of $host is still active; release it with --worker-host=$host --release\n";

@@ -1280,7 +1280,10 @@ openqa-cli reservation --worker-host=worker01.infra.opensuse.org --class=poo1677
   An explicit `--duration` must be longer than `--timeout`, otherwise the command refuses to
   start; without `--duration` the instance's default duration applies, so a longer `--timeout`
   can let the reservation expire while the command still waits. `--poll-interval` sets the
-  seconds between checks (default `10`), and `--timeout=0` polls exactly once:
+  seconds between checks (default `10`, at least `1`), and `--timeout=0` polls exactly once.
+  A class-tagged reservation (`--class`) keeps admitting jobs that require that class, so the host
+  cannot be expected to settle and `--wait-idle` refuses to run with `--class`. For a host update,
+  reserve the host without a class:
 
 ```bash
 openqa-cli reservation --worker-host=worker01.infra.opensuse.org --comment="Kernel update" --duration=2h --wait-idle --timeout=1h
